@@ -2,7 +2,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import Anthropic from "@anthropic-ai/sdk";
 import { toolDefinitions } from "../src/lib/assistantTools.js";
-import { SYSTEM } from "./_prompt.js";
+import { SYSTEM } from "../src/lib/assistantPrompt.js";
 
 const MODEL = process.env.ANTHROPIC_MODEL || "claude-opus-5-6";
 const MAX_MESSAGES = 120;

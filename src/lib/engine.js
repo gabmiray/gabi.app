@@ -24,7 +24,7 @@ export function canBackUp(position, person, positionGroupMap, groups) {
   return g.fallback === "any" || (person.groups || []).includes(g.fallback);
 }
 
-const isFixed = (s) => s.locked || s.pinned;
+const isFixed = (s) => s.locked || s.pinned || s.held;
 
 /* ---------- historial de rotación ---------- */
 export function sumHistory(history, weekKey, weeksBack = 4) {
@@ -61,6 +61,7 @@ export function computeGoals(roster, slotsByDay, canDo) {
   const lo = {}, hi = {};
   roster.forEach((p) => { lo[p.id] = 0; });
   DAYS.forEach((d) => (slotsByDay[d] || []).forEach((s) => {
+    if (s.personId && lo[s.personId] === undefined) return; // lo cubre alguien cuyas horas no cuentan
     total += s.hours || 0;
     if (isFixed(s) && s.personId && lo[s.personId] !== undefined) lo[s.personId] += s.hours || 0;
   }));
@@ -156,7 +157,7 @@ function createModel(slots, roster, { positionGroupMap, groups = [], hist = {}, 
   const groupShort = (group, day) => {
     const key = `${group}|${day}`;
     if (shortage[key] === undefined) {
-      const wanted = byDay[day].filter((s) => !isFixed(s) && positionGroupMap[s.position] === group).length;
+      const wanted = byDay[day].filter((s) => !isFixed(s) && !s.forId && positionGroupMap[s.position] === group).length;
       const have = roster.filter((p) => (p.groups || []).includes(group) && !unavailable(p, day) && !busyFixed(p.id, day)).length;
       shortage[key] = have < wanted;
     }
@@ -164,7 +165,9 @@ function createModel(slots, roster, { positionGroupMap, groups = [], hist = {}, 
   };
   // "titular" | "suplente" | null
   const role = (p, slot, day = slot.day) => {
+    if (slot.forId) return p.id === slot.forId ? "titular" : null;
     if (isAvoided(p, { ...slot, day })) return null;
+    if (p.external) return isOwnGroup(slot.position, p, positionGroupMap) ? "titular" : null;
     if (eligibleGroup(slot.position, p, positionGroupMap)) return "titular";
     if (canBackUp(slot.position, p, positionGroupMap, groups) && groupShort(positionGroupMap[slot.position], day)) return "suplente";
     return null;
@@ -172,11 +175,11 @@ function createModel(slots, roster, { positionGroupMap, groups = [], hist = {}, 
   const canWork = (p, slot) => !unavailable(p, slot.day) && !busyFixed(p.id, slot.day) && role(p, slot) !== null;
 
   const goals = {};
-  const refreshGoals = () => Object.assign(goals, computeGoals(roster, byDay, (p, s, d) => role(p, s, d) !== null));
+  const refreshGoals = () => Object.assign(goals, computeGoals(roster.filter((p) => !p.external), byDay, (p, s, d) => role(p, s, d) !== null));
 
   const personCost = (pid) => {
     const p = byId[pid];
-    if (!p) return 0;
+    if (!p || p.external) return 0;
     const g = goals[pid] || 0, h = hours[pid];
     let c = (HOURS_WEIGHT * (h - g) ** 2) / Math.max(g, 4);
     const excess = h - (typeof p.hoursMax === "number" ? p.hoursMax : Infinity);
@@ -204,15 +207,33 @@ function createModel(slots, roster, { positionGroupMap, groups = [], hist = {}, 
 const newSlot = (n, day = n.day) => ({
   day, position: n.position, hours: n.hoursPerShift ?? shiftHours(n),
   startTime: n.startTime || "", endTime: n.endTime || "", startTime2: n.startTime2 || "", endTime2: n.endTime2 || "",
-  notes: n.notes || "", personId: null, locked: false, isCoord: false, pinned: false,
+  notes: n.notes || "", ...(n.forId ? { forId: n.forId } : {}), personId: null, locked: false, isCoord: false, pinned: false,
 });
+
+// El personal externo (stage, productora…) va siempre a lo suyo y no entra en el reparto de horas:
+// se coloca antes que nadie en sus puestos fijos o en los de su grupo, y ya no se mueve.
+const isOwnGroup = (position, p, map) => !!map[position] && (p.groups || []).includes(map[position]);
+function placeExternals(slots, staff, { positionGroupMap, avoid = [] }, skip = () => false) {
+  const ext = staff.filter((p) => p.external);
+  const ids = new Set(ext.map((p) => p.id));
+  slots.forEach((s) => { if (ids.has(s.personId)) s.held = true; });
+  const place = (test) => slots.forEach((s) => {
+    if (s.personId || isFixed(s)) return;
+    const p = ext.find((x) => test(x, s) && !unavailable(x, s.day) && !skip(x, s.day)
+      && !avoid.some((a) => a.personId === x.id && a.position === s.position && (!a.day || a.day === s.day))
+      && !slots.some((y) => y.day === s.day && y.personId === x.id));
+    if (p) { s.personId = p.id; s.held = true; }
+  });
+  place((p, s) => s.forId === p.id);
+  place((p, s) => !s.forId && isOwnGroup(s.position, p, positionGroupMap));
+}
 
 const lastEnd = (slot) => (slot.startTime2 && slot.endTime2 ? slot.endTime2 : slot.endTime);
 const sameTimes = (a, b) => ["startTime", "endTime", "startTime2", "endTime2"].every((k) => (a[k] || "") === (b[k] || ""));
 
 // Localiza el turno al que se refiere un "fijo": mismo horario si se conoce, y si no, el primero libre.
 function findSlot(slots, pin) {
-  const list = slots.filter((s) => s.day === pin.day && s.position === pin.position && !s.isCoord);
+  const list = slots.filter((s) => s.day === pin.day && s.position === pin.position && !s.isCoord).sort((a, b) => !!a.forId - !!b.forId);
   if (pin.replacesId) return list.find((s) => s.personId === pin.replacesId) || null;
   const free = list.filter((s) => !isFixed(s));
   return list.find((s) => s.personId === pin.personId)
@@ -241,6 +262,8 @@ export function generateSchedule(ctx) {
     const s = findSlot(slots, pin);
     if (s && !slots.some((x) => x.day === pin.day && x.personId === pin.personId)) { s.personId = pin.personId; s.pinned = true; }
   });
+
+  placeExternals(slots, roster, ctx);
 
   const count = {};
   // 1) Coordinadores: turno corto y después coordinación hasta la hora de salida.
@@ -352,8 +375,9 @@ export function adjustSchedule(ctx) {
     const pool = old.filter((s) => !s.isCoord);
     const take = (test) => { const i = pool.findIndex(test); return i < 0 ? null : pool.splice(i, 1)[0]; };
     const inherit = (s, o) => { if (o) Object.assign(s, { personId: o.personId, locked: !!o.locked, pinned: !!o.pinned, matched: true }); };
-    wanted.forEach((s) => inherit(s, take((o) => o.position === s.position && sameTimes(o, s))));
-    wanted.filter((s) => !s.matched).forEach((s) => inherit(s, take((o) => o.position === s.position)));
+    const kin = (o, s) => o.position === s.position && (o.forId || "") === (s.forId || "");
+    wanted.forEach((s) => inherit(s, take((o) => kin(o, s) && sameTimes(o, s))));
+    wanted.filter((s) => !s.matched).forEach((s) => inherit(s, take((o) => kin(o, s))));
     slots.push(...wanted.map(({ matched: _m, ...s }) => s), ...coordRows);
   });
   slots.forEach((s) => { s.orig = s.personId; });
@@ -380,10 +404,11 @@ export function adjustSchedule(ctx) {
 
   // d) Reparto de los días con huecos, penalizando cada cambio.
   const roster = staff.filter((s) => !isFullVacation(s));
+  const released = (p, day) => release.some((r) => r.personId === p.id && r.day === day);
+  placeExternals(slots, roster, ctx, released);
   const m = createModel(slots, roster, ctx);
   slots.forEach((s) => { if (s.personId) m.add(s.personId, s, 1); });
   m.refreshGoals();
-  const released = (p, day) => release.some((r) => r.personId === p.id && r.day === day);
   DAYS.forEach((day) => {
     const list = m.byDay[day];
     if (!list.some((s) => !s.personId)) return;
@@ -413,7 +438,7 @@ export function adjustSchedule(ctx) {
 function finish(slots, ctx) {
   const assignmentsByDay = {};
   DAYS.forEach((day) => {
-    assignmentsByDay[day] = slots.filter((s) => s.day === day).sort((x, y) => toMinutes(x.startTime) - toMinutes(y.startTime));
+    assignmentsByDay[day] = slots.filter((s) => s.day === day).map(({ held: _held, ...s }) => s).sort((x, y) => toMinutes(x.startTime) - toMinutes(y.startTime));
   });
   return buildSchedule(assignmentsByDay, ctx);
 }
@@ -458,9 +483,10 @@ export function deriveFromAssignments(assignmentsByDay, { staff, positionGroupMa
   const m = createModel(all, available, { positionGroupMap, groups, avoid });
   // Quien solo hace puestos sin horario (p. ej. jefatura) no cuenta para el reparto de horas.
   const untimed = new Set(available.filter((s) => !hoursAssigned[s.id] && all.some((a) => a.personId === s.id)).map((s) => s.id));
-  const goals = computeGoals(available.filter((s) => !untimed.has(s.id)), m.byDay, (p, s, d) => m.role(p, s, d) !== null);
+  const counted = available.filter((s) => !s.external);
+  const goals = computeGoals(counted.filter((s) => !untimed.has(s.id)), m.byDay, (p, s, d) => m.role(p, s, d) !== null);
 
-  const summary = available.map((s) => {
+  const summary = counted.map((s) => {
     const assigned = Math.round((hoursAssigned[s.id] || 0) * 100) / 100;
     const goal = goals[s.id] ?? 0;
     const diff = assigned - goal;
@@ -471,7 +497,7 @@ export function deriveFromAssignments(assignmentsByDay, { staff, positionGroupMa
     else if (diff < -1.5) status = "bajo";
     return { id: s.id, name: s.name, target: s.hoursTarget, goal, max: s.hoursMax, assigned, diff, status };
   });
-  const zeroHours = available.filter((s) => !all.some((a) => a.personId === s.id)).map((s) => s.name);
+  const zeroHours = counted.filter((s) => !all.some((a) => a.personId === s.id)).map((s) => s.name);
 
   const uncovered = [];
   const conflicts = new Set();
@@ -487,6 +513,7 @@ export function deriveFromAssignments(assignmentsByDay, { staff, positionGroupMa
 }
 
 export function explainUncovered(slot, staff, daySlots, positionGroupMap, groups) {
+  if (slot.forId) return `${staff.find((p) => p.id === slot.forId)?.name || "Quien lo cubría"} no está ese día`;
   const groupId = positionGroupMap[slot.position];
   const group = groups.find((g) => g.id === groupId);
   const people = staff.filter((p) => eligibleGroup(slot.position, p, positionGroupMap));

@@ -36,7 +36,9 @@ function DayCard({ day, d, update }) {
         <>
           <div className="row" style={{ gap: 18 }}>
             <Switch checked={opts.pedido} onChange={(v) => setOpt("pedido", v)}>Llega pedido</Switch>
-            <Switch checked={opts.merchan} onChange={(v) => setOpt("merchan", v)}>Cubrimos merchan</Switch>
+            <label className="merchan">Merchan
+              <select className="input" value={String(opts.merchan)} onChange={(e) => setOpt("merchan", { false: false, true: true, F2: "F2" }[e.target.value])}><option value="false">No lo cubrimos</option><option value="true">Lo cubrimos</option>{(shows.length > 1 || opts.merchan === "F2") && <option value="F2">Solo la 2ª función</option>}</select>
+            </label>
           </div>
           <div className="day-times num">
             <span>Barras <b>{times.barras}</b></span>
@@ -73,10 +75,10 @@ function NeedForm({ d, initial, onSave, onCancel, isNew }) {
   );
 }
 
-export function WeekView({ d, update, ask, notify, onGenerate, openAssistant }) {
+export function WeekView({ d, update, ask, notify, onGenerate, openAssistant, onImport }) {
   const [editing, setEditing] = useState(null);
   if (!d.weekStartDate) {
-    return <div className="panel empty"><CalendarPlus size={30} /><h2>Elige la semana</h2><p>Toca “Elige una semana” arriba y marca cualquier día. La app coge siempre de lunes a domingo.</p></div>;
+    return <div className="panel empty"><CalendarPlus size={30} /><h2>Elige la semana</h2><p>Toca “Elige una semana” arriba y marca cualquier día. La app coge siempre de lunes a domingo.</p>{!d.staff.length && <><p>¿Vienes de la versión anterior? Importa tu copia y tendrás tu equipo, puestos y turnos.</p><button className="btn btn-primary" onClick={onImport}>Importar copia</button></>}</div>;
   }
   const withShows = DAYS.filter((day) => (d.shows[isoForDay(d.weekStartDate, day)] || []).length);
   const prepare = () => {
@@ -121,7 +123,7 @@ export function WeekView({ d, update, ask, notify, onGenerate, openAssistant }) 
                 : (
                   <div className="need" key={n.id}>
                     <b>{n.position}{n.count > 1 && ` ×${n.count}`}</b>
-                    <span className="num">{timeLabel(n)}</span>
+                    <span className="num">{n.forId ? d.staff.find((s) => s.id === n.forId)?.name || "sin horario" : timeLabel(n)}</span>
                     <span className="muted num">{shiftHours(n) || ""}{shiftHours(n) > 0 && " h"}</span>
                     <span className="muted need-note">{n.notes}</span>
                     <span className="row" style={{ gap: 0, flexWrap: "nowrap" }}>

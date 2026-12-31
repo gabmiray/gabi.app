@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CalendarDays, ChevronLeft, ChevronRight, Download, SlidersHorizontal, Sparkles, Table2, Undo2, Upload, Users } from "lucide-react";
+import { ChartNoAxesColumn, CalendarDays, ChevronLeft, ChevronRight, Download, SlidersHorizontal, Sparkles, Table2, Undo2, Upload, Users } from "lucide-react";
 import logo from "./assets/logo.png";
 import { useCuadrante } from "./lib/useCuadrante.js";
 import { changeWeek, normalizeData } from "./lib/data.js";
@@ -11,10 +11,12 @@ import { Assistant } from "./components/Assistant.jsx";
 import { Dialog } from "./components/ui.jsx";
 import { WeekView } from "./views/WeekView.jsx";
 import { ScheduleView } from "./views/ScheduleView.jsx";
+import { HistoryView } from "./views/HistoryView.jsx";
+import { inClaude, saveFile } from "./lib/host.js";
 import { TeamView } from "./views/TeamView.jsx";
 import { RulesView } from "./views/RulesView.jsx";
 
-const VIEWS = [["semana", "Semana", CalendarDays], ["cuadrante", "Cuadrante", Table2], ["equipo", "Equipo", Users], ["reglas", "Reglas", SlidersHorizontal]];
+const VIEWS = [["semana", "Semana", CalendarDays], ["cuadrante", "Cuadrante", Table2], ["equipo", "Equipo", Users], ["historial", "Historial", ChartNoAxesColumn], ["reglas", "Reglas", SlidersHorizontal]];
 
 export default function App() {
   const { data: d, update, undo, canUndo, saveError, current } = useCuadrante();
@@ -62,13 +64,10 @@ export default function App() {
   // Al teclear una fecha llegan años a medias ("0002"): se ignoran.
   const go = (date) => { if (date >= "2020") update((x) => changeWeek(x, date)); };
 
-  const exportConfig = () => {
-    const url = URL.createObjectURL(new Blob([JSON.stringify(d, null, 2)], { type: "application/json" }));
-    const a = Object.assign(document.createElement("a"), { href: url, download: `cuadrante-${d.weekStartDate || "copia"}.json` });
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 4000);
-    notify("Copia descargada.");
-  };
+  const step = (n) => go(d.weekStartDate ? addDays(d.weekStartDate, n) : new Date().toLocaleDateString("sv-SE"));
+
+  const exportConfig = () => saveFile(`cuadrante-${d.weekStartDate || "copia"}.json`, JSON.stringify(d, null, 2), "application/json")
+    .then(() => notify("Copia descargada."), () => notify("No se ha descargado la copia."));
   const importConfig = async (e) => {
     const f = e.target.files?.[0];
     e.target.value = "";
@@ -80,7 +79,7 @@ export default function App() {
     setDialog({ title: "¿Sustituir lo que hay?", text: `La copia trae ${next.staff.length} personas y reemplaza equipo, reglas y semanas de este navegador. Puedes deshacerlo.`, actions: [{ label: "Importar", primary: true, run }] });
   };
 
-  const props = { d, update, ask: setDialog, notify, onGenerate, onAdjust, actions: slotActions, openAssistant: () => setAssistant(true), goWeek: () => setView("semana") };
+  const props = { d, update, ask: setDialog, notify, onGenerate, onAdjust, actions: slotActions, openAssistant: () => setAssistant(true), goWeek: () => setView("semana"), onImport: () => file.current.click() };
   return (
     <div className={`shell ${assistant ? "with-assistant" : ""}`}>
       <nav className="nav" aria-label="Secciones">
@@ -96,19 +95,21 @@ export default function App() {
       <main className="main">
         <header className="topbar">
           <div className="week">
-            <button className="icon-btn" aria-label="Semana anterior" disabled={!d.weekStartDate} onClick={() => go(addDays(d.weekStartDate, -7))}><ChevronLeft size={20} /></button>
+            <button className="icon-btn" aria-label="Semana anterior" onClick={() => step(-7)}><ChevronLeft size={20} /></button>
             <label className="week-label num">{weekLabel(d.weekStartDate)}<input type="date" aria-label="Ir a una fecha" value={d.weekStartDate} onClick={(e) => { try { e.currentTarget.showPicker(); } catch { /* el navegador abre el suyo */ } }} onChange={(e) => go(e.target.value)} /></label>
-            <button className="icon-btn" aria-label="Semana siguiente" disabled={!d.weekStartDate} onClick={() => go(addDays(d.weekStartDate, 7))}><ChevronRight size={20} /></button>
+            <button className="icon-btn" aria-label="Semana siguiente" onClick={() => step(7)}><ChevronRight size={20} /></button>
           </div>
           <div className="topbar-actions">
             <button className="btn btn-quiet" aria-label="Deshacer" disabled={!canUndo} onClick={undo}><Undo2 size={17} /><span>Deshacer</span></button>
             <button className="btn" aria-expanded={assistant} onClick={() => setAssistant(!assistant)}><Sparkles size={17} className="spark" /> Asistente</button>
           </div>
         </header>
+        {inClaude && <div className="notice" style={{ marginBottom: 16 }}><div><b>Vista previa.</b> La IA funciona con tu cuenta de Claude. Lo que guardes aquí se queda en este navegador: exporta una copia para llevártelo.</div></div>}
         {saveError && <div className="notice notice-danger" style={{ marginBottom: 16 }}><div>No se está guardando en este navegador. Exporta una copia antes de cerrar.</div></div>}
         {view === "semana" && <WeekView {...props} />}
         {view === "cuadrante" && <ScheduleView {...props} />}
         {view === "equipo" && <TeamView {...props} />}
+        {view === "historial" && <HistoryView {...props} />}
         {view === "reglas" && <RulesView {...props} />}
         <div className="only-mobile row" style={{ marginTop: 24 }}><button className="btn btn-quiet btn-sm" onClick={() => file.current.click()}><Upload size={15} /> Importar copia</button> <button className="btn btn-quiet btn-sm" onClick={exportConfig}><Download size={15} /> Exportar copia</button></div>
       </main>

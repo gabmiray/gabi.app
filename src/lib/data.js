@@ -1,5 +1,6 @@
 // Modelo de datos: valores iniciales, migración de configuraciones antiguas y cambio de semana.
 import { DEFAULT_COORD, buildSchedule, historyFromAssignments } from "./engine.js";
+import { DEFAULT_SALA, logWeek, trimLog } from "./stats.js";
 import { DEFAULT_RULES, DEFAULT_TIMING } from "./rules.js";
 import { DAYS, ISO_RE, isValidIso, mondayOf } from "./time.js";
 
@@ -12,11 +13,12 @@ export const emptyData = () => ({
   weekStartDate: "", needs: [], schedule: null, avoid: [],
   coordSettings: { ...DEFAULT_COORD }, positionHistory: {},
   shows: {}, dayOptions: {}, timing: { ...DEFAULT_TIMING }, shiftRules: DEFAULT_RULES,
-  weeks: {}, viewMode: "matrix",
+  weeks: {}, log: {}, salaPositions: DEFAULT_SALA, viewMode: "matrix",
 });
 
 export const normalizeStaff = (s) => ({
   color: null, hoursTarget: 20, hoursMax: 26, ...s,
+  external: !!s.external, regular: s.regular || [],
   groups: s.groups || [], strengths: s.strengths || [],
   vacationDays: s.vacationDays || (s.vacation ? [...DAYS] : []), extraDays: s.extraDays || [], coordDays: s.coordDays || [],
 });
@@ -56,23 +58,33 @@ export function normalizeData(raw) {
     timing: { ...DEFAULT_TIMING, ...obj(raw.timing, {}) },
     shiftRules: arr(raw.shiftRules, e.shiftRules),
     weeks: obj(raw.weeks, {}),
+    log: obj(raw.log, {}),
+    salaPositions: arr(raw.salaPositions, e.salaPositions),
     viewMode: raw.viewMode === "cards" ? "cards" : "matrix",
   };
   if (obj(raw.schedule?.assignmentsByDay, null)) d.schedule = buildSchedule(raw.schedule.assignmentsByDay, engineCtx(d));
+  if (d.schedule && d.weekStartDate) d.log = { ...d.log, [d.weekStartDate]: logWeek(d.schedule.assignmentsByDay, d.staff) };
   return d;
 }
 
 // Tras cada cambio: recalcula lo derivado del cuadrante y apunta la rotación en su semana.
 export function settle(prev, next) {
-  if (!next.schedule) return next;
+  if (!next.schedule) {
+    if (!prev.schedule || prev.weekStartDate !== next.weekStartDate) return next;
+    // Semana vaciada: tampoco cuenta en el historial.
+    const { [next.weekStartDate]: _l, ...log } = next.log;
+    const { [next.weekStartDate]: _h, ...positionHistory } = next.positionHistory;
+    return { ...next, log, positionHistory };
+  }
   const same = ["schedule", "staff", "positionGroupMap", "groups", "coordSettings", "avoid", "weekStartDate"].every((k) => prev[k] === next[k]);
   if (same) return next;
   const schedule = buildSchedule(next.schedule.assignmentsByDay, engineCtx(next));
   const out = { ...next, schedule };
   if (next.weekStartDate) {
     const h = { ...next.positionHistory, [next.weekStartDate]: historyFromAssignments(schedule.assignmentsByDay) };
-    Object.keys(h).filter((k) => ISO_RE.test(k)).sort().slice(0, -12).forEach((k) => { delete h[k]; });
+    Object.keys(h).filter((k) => ISO_RE.test(k)).sort().slice(0, -60).forEach((k) => { delete h[k]; });
     out.positionHistory = h;
+    out.log = trimLog({ ...next.log, [next.weekStartDate]: logWeek(schedule.assignmentsByDay, next.staff) });
   }
   return out;
 }

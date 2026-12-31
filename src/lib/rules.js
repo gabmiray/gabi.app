@@ -46,6 +46,7 @@ export const DEFAULT_RULES = [
   R("Butaca Oro", 0, ORO, F2(120), { minOros: 15 }),
   R("Merchan", 0, F1(-105), F1(15), { when: "pedido", notes: "Meter pedido" }),
   R("Merchan", 0, F1(-60), F2(180), { when: "merchan" }),
+  R("Merchan", 2, F2(-60), F2(180), { when: "merchan2" }),
   R("Barra Schweppes", 0, F1(-60), F2(120)),
   R("Barra Platea 1", 0, BAR, F2(120)),
   R("Chiringuito", 0, BAR, F2(150)),
@@ -73,9 +74,11 @@ export const WHEN_LABELS = {
   pedido: "Solo si llega pedido",
   "sin-pedido": "Solo si no llega pedido",
   merchan: "Solo si cubrimos merchan",
+  merchan2: "Solo si cubrimos merchan en la 2ª función",
   cx: "Solo si hay Club Xperience",
 };
 
+// merchan: false (lo cubre el externo o el cliente), true (nosotros) o "F2" (nosotros, solo la 2ª función).
 // El pedido llega los miércoles salvo que se diga otra cosa.
 export const optionsFor = (dayOptions, iso, day) => ({ pedido: day === "Miércoles", merchan: false, ...dayOptions?.[iso] });
 
@@ -121,7 +124,8 @@ export function needsForDay(day, shows, opts, rules, timing) {
     if (r.minOros && (oros === null ? r.minOros > 1 : oros < r.minOros)) return;
     if (r.when === "pedido" && !opts.pedido) return;
     if (r.when === "sin-pedido" && opts.pedido) return;
-    if (r.when === "merchan" && !opts.merchan) return;
+    if (r.when === "merchan" && opts.merchan !== true) return;
+    if (r.when === "merchan2" && opts.merchan !== "F2") return;
     const need = { id: uid(), day, position: r.position, startTime: resolve(r.start, a), endTime: resolve(r.end, a), startTime2: "", endTime2: "", count: r.count || 1, notes: r.notes || "", manual: false };
     if (r.start2 && r.end2) Object.assign(need, { startTime2: resolve(r.start2, a), endTime2: resolve(r.end2, a) });
     if (r.when === "cx") {
@@ -139,6 +143,13 @@ export function needsForDay(day, shows, opts, rules, timing) {
   return out;
 }
 
+// Puestos que alguien externo cubre siempre los mismos días: salen con su nombre y sin horario.
+function regularNeeds(data, day, opts, rules) {
+  return data.staff.flatMap((s) => (s.regular || []).filter((r) => r.days.includes(day))
+    .filter((r) => !(opts.merchan === true && rules.some((x) => x.when === "merchan" && x.position === r.position)))
+    .map((r) => ({ id: uid(), day, position: r.position, startTime: "", endTime: "", startTime2: "", endTime2: "", hoursPerShift: 0, count: 1, notes: "", manual: false, forId: s.id })));
+}
+
 // Crea los turnos de la semana. Los añadidos a mano (manual) se conservan.
 export function buildWeekNeeds(data) {
   const warnings = [];
@@ -154,7 +165,8 @@ export function buildWeekNeeds(data) {
     days++;
     if (shows.some((s) => typeof s.aforo !== "number")) warnings.push(`${day}: falta el aforo de alguna función.`);
     if (shows.some((s) => typeof s.oros !== "number")) warnings.push(`${day}: faltan los oros de alguna función.`);
-    needs = needs.concat(needsForDay(day, shows, optionsFor(data.dayOptions, iso, day), rules, data.timing));
+    const opts = optionsFor(data.dayOptions, iso, day);
+    needs = needs.concat(needsForDay(day, shows, opts, rules, data.timing), regularNeeds(data, day, opts, rules));
   });
   return { needs, warnings, days };
 }

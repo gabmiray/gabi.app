@@ -38,7 +38,7 @@ function Hours({ d }) {
   );
 }
 
-export function ScheduleView({ d, update, actions, onGenerate, onAdjust, goWeek }) {
+export function ScheduleView({ d, update, actions, onGenerate, onAdjust, goWeek, notify }) {
   const daysWith = d.schedule ? DAYS.filter((x) => d.schedule.assignmentsByDay[x].length) : [];
   const [picked, setDay] = useState(null);
   if (!d.schedule) {
@@ -55,8 +55,10 @@ export function ScheduleView({ d, update, actions, onGenerate, onAdjust, goWeek 
   const title = weekLabel(d.weekStartDate);
   const extra = day ? freeOn(d, day) : [];
   const exportPdf = async () => {
-    const { renderToStaticMarkup } = await import("react-dom/server");
-    printHtml(renderToStaticMarkup(<PrintSheet d={d} title={title} />), `Cuadrante ${title}`);
+    try {
+      const { renderToStaticMarkup } = await import("react-dom/server");
+      await printHtml(renderToStaticMarkup(<PrintSheet d={d} title={title} />), `Cuadrante ${title}`);
+    } catch { notify("No se ha podido preparar la hoja."); }
   };
   return (
     <div className="stack">

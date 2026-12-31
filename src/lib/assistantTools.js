@@ -1,7 +1,8 @@
 // Lo que la IA puede hacer. Trabaja sobre un borrador: nada llega al cuadrante hasta que se aprueba.
 import { adjustSchedule, diffSchedules, generateSchedule, sumHistory } from "./engine.js";
-import { changeWeek, engineCtx, settle } from "./data.js";
+import { changeWeek, engineCtx, normalizeStaff, settle } from "./data.js";
 import { buildWeekNeeds, keyTimes, optionsFor } from "./rules.js";
+import { logWeek } from "./stats.js";
 import { DAYS, TIME_RE, addDays, dayNameOf, isValidIso, isoForDay, mondayOf, shiftHours, timeLabel, uid } from "./time.js";
 
 const norm = (s) => String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
@@ -36,6 +37,7 @@ export function keptPins(d) {
 
 /* ---------- estado que lee la IA ---------- */
 const needLine = (n) => `${n.id} | ${n.day} | ${n.position} | ${timeLabel(n)} | x${n.count}${n.notes ? ` | ${n.notes}` : ""}${n.manual ? " | añadido a mano" : ""}`;
+const merchanText = (v) => (v === "F2" ? "segunda_funcion" : v ? "si" : "no");
 const slotLine = (s) => `${s.position} ${timeLabel(s)}: ${s.person || "SIN CUBRIR"}${s.pinned ? " (fijado)" : ""}${s.isCoord ? " (coordina)" : ""}`;
 
 function problems(d) {
@@ -54,7 +56,7 @@ export function snapshot(d) {
   const week = d.weekStartDate ? DAYS.map((day) => {
     const iso = isoForDay(d.weekStartDate, day);
     const opts = optionsFor(d.dayOptions, iso, day);
-    return { dia: day, fecha: iso, funciones: d.shows[iso] || [], llega_pedido: opts.pedido, cubrimos_merchan: opts.merchan, horas_clave: keyTimes(d.shows[iso], opts, d.timing) };
+    return { dia: day, fecha: iso, funciones: d.shows[iso] || [], llega_pedido: opts.pedido, cubrimos_merchan: merchanText(opts.merchan), horas_clave: keyTimes(d.shows[iso], opts, d.timing) };
   }) : [];
   const end = d.weekStartDate ? addDays(d.weekStartDate, 6) : "";
   return {
@@ -65,7 +67,7 @@ export function snapshot(d) {
     puestos: d.positions.map((p) => (d.positionGroupMap[p] ? `${p} [${label(d.positionGroupMap[p])}]` : p)),
     grupos: d.groups.map((g) => ({ grupo: g.label, si_falta_titular_cubre: g.fallback === "any" ? "cualquiera" : g.fallback === "none" ? "nadie" : label(g.fallback) || "nadie" })),
     plantilla: d.staff.map((s) => ({
-      nombre: s.name, objetivo_h: s.hoursTarget, max_h: s.hoursMax, asignadas_h: d.schedule?.summary.find((x) => x.id === s.id)?.assigned ?? null,
+      nombre: s.name, ...(s.external ? { externo: true, puestos_fijos: s.regular.map((r) => `${r.position}: ${r.days.join(", ")}`) } : {}), objetivo_h: s.hoursTarget, max_h: s.hoursMax, asignadas_h: d.schedule?.summary.find((x) => x.id === s.id)?.assigned ?? null,
       grupos: s.groups.map(label).filter(Boolean), destaca_en: s.strengths, vacaciones: s.vacationDays, extra: s.extraDays, coordina: s.coordDays,
     })),
     no_poner: d.avoid.map((a) => `${nameOf(a.personId)} en ${a.position}${a.day ? ` el ${a.day}` : ""}`),
@@ -103,7 +105,7 @@ const TOOLS = {
     schema: O({ dias: A(O({
       fecha: S("Fecha AAAA-MM-DD"),
       funciones: A(O({ hora: S("HH:MM"), aforo: { type: "integer" }, oros: { type: "integer", description: "Butacas Oro vendidas" }, cx: { type: "integer", description: "Club Xperience vendidos" }, nota: S("Detalle, p. ej. '2 de los CX son oros'") }, ["hora"])),
-      llega_pedido: { type: "boolean" }, cubrimos_merchan: { type: "boolean", description: "true si el merchan lo cubre nuestro personal" },
+      llega_pedido: { type: "boolean" }, cubrimos_merchan: S("Si el merchan lo cubre nuestro personal: no (lo hace el externo), si, o segunda_funcion en días dobles", { enum: ["no", "si", "segunda_funcion"] }),
     }, ["fecha", "funciones"])) }, ["dias"]),
     run: (d, i) => {
       const shows = { ...d.shows }, dayOptions = { ...d.dayOptions };
@@ -121,7 +123,10 @@ const TOOLS = {
         }).sort((a, b) => a.time.localeCompare(b.time));
         const o = { ...dayOptions[x.fecha] };
         if (typeof x.llega_pedido === "boolean") o.pedido = x.llega_pedido;
-        if (typeof x.cubrimos_merchan === "boolean") o.merchan = x.cubrimos_merchan;
+        if (x.cubrimos_merchan !== undefined) {
+          if (!["no", "si", "segunda_funcion"].includes(x.cubrimos_merchan)) throw new Error("cubrimos_merchan debe ser no, si o segunda_funcion.");
+          o.merchan = { no: false, si: true, segunda_funcion: "F2" }[x.cubrimos_merchan];
+        }
         if (Object.keys(o).length) dayOptions[x.fecha] = o;
         const day = dayNameOf(x.fecha);
         return { fecha: x.fecha, dia: day, semana_del_lunes: mondayOf(x.fecha), funciones: shows[x.fecha], horas_clave: keyTimes(shows[x.fecha], optionsFor(dayOptions, x.fecha, day), d.timing) };
@@ -196,6 +201,44 @@ const TOOLS = {
       return { d: { ...d, staff }, out: { persona: p.name, vacaciones: me.vacationDays, extra: me.extraDays, coordina: me.coordDays } };
     },
   },
+  personal_externo: {
+    description: "Personas que figuran en el cuadrante pero no son del equipo que se reparte (stage, productora): sus horas no cuentan y nunca se las pone en otros puestos. Con puestos_fijos aparecen con su nombre y sin horario esos días. Tras cambiarlos, usa preparar_turnos y después generar_cuadrante o ajustar_cuadrante.",
+    schema: O({ persona: S("Nombre"), crear: { type: "boolean", description: "true si no está en la plantilla y hay que añadirla" }, externo: { type: "boolean" }, puestos_fijos: A(O({ puesto: S("Puesto"), dias: A(DAY) }, ["puesto", "dias"]), "Lista completa; sustituye la anterior. Vacía para quitarlos") }, ["persona", "externo"]),
+    run: (d, i) => {
+      let staff = d.staff, p;
+      try { p = person(d, i.persona); } catch (e) {
+        if (!i.crear || d.staff.some((s) => norm(s.name) === norm(i.persona))) throw e;
+        p = normalizeStaff({ id: uid(), name: String(i.persona).trim(), hoursTarget: 0, hoursMax: 0 });
+        staff = [...staff, p];
+      }
+      const regular = i.puestos_fijos ? list(i.puestos_fijos).map((r) => ({ position: position(d, r.puesto), days: list(r.dias).map(dayOf) })) : p.regular;
+      const next = { ...p, external: !!i.externo, regular: i.externo ? regular : [] };
+      return { d: { ...d, staff: staff.map((s) => (s.id === p.id ? next : s)) }, out: { persona: p.name, externo: next.external, puestos_fijos: next.regular } };
+    },
+  },
+  registrar_historial: {
+    description: "Apunta en el historial cuadrantes ANTIGUOS leídos de capturas o PDF, para contar qué puestos ha hecho cada uno. No crea turnos ni cambia la semana abierta. Envía todos los turnos de cada fecha: sustituyen lo que hubiera ese día. Una llamada por semana.",
+    schema: O({ dias: A(O({ fecha: S("AAAA-MM-DD"), turnos: A(O({ persona: S("Nombre"), puesto: S("Puesto") }, ["persona", "puesto"])) }, ["fecha", "turnos"])) }, ["dias"]),
+    run: (d, i) => {
+      const log = { ...d.log }, unknown = new Set();
+      let saved = 0;
+      list(i.dias).forEach((x) => {
+        if (!isValidIso(x.fecha)) throw new Error(`Fecha no válida: ${x.fecha}. Usa AAAA-MM-DD.`);
+        const week = mondayOf(x.fecha), day = dayNameOf(x.fecha);
+        if ((week === d.weekStartDate && d.schedule) || d.weeks[week]?.schedule) throw new Error(`La semana del ${week} ya tiene cuadrante en la app y ya cuenta en el historial.`);
+        const slots = list(x.turnos).flatMap((t) => {
+          let who, pos;
+          try { who = person(d, t.persona); } catch { unknown.add(`persona ${t.persona}`); }
+          try { pos = position(d, t.puesto); } catch { unknown.add(`puesto ${t.puesto}`); }
+          return who && pos ? [{ personId: who.id, position: pos }] : [];
+        });
+        const add = logWeek({ [day]: slots }, d.staff), old = log[week] || { names: {}, rows: [] };
+        log[week] = { names: { ...old.names, ...add.names }, rows: [...old.rows.filter((r) => DAYS[r[0]] !== day), ...add.rows] };
+        saved += add.rows.length;
+      });
+      return { d: { ...d, log }, out: { turnos_apuntados: saved, no_reconocidos: [...unknown] } };
+    },
+  },
   condiciones: {
     description: "Condiciones sobre quién hace qué. no_poner: esta semana esa persona no hace ese puesto (un día o toda la semana). destaca_en: preferencia permanente para que esa persona tienda a hacer ese puesto.",
     schema: O({
@@ -260,7 +303,7 @@ export const toolDefinitions = Object.entries(TOOLS).map(([name, t]) => ({ name,
 export const TOOL_LABELS = {
   consultar_estado: "Revisando el cuadrante", guardar_funciones: "Guardando funciones", abrir_semana: "Abriendo la semana",
   preparar_turnos: "Preparando turnos", editar_turnos: "Editando turnos", marcar_dias: "Marcando días",
-  condiciones: "Guardando condiciones", generar_cuadrante: "Generando el cuadrante", ajustar_cuadrante: "Ajustando lo mínimo",
+  personal_externo: "Ajustando personal externo", registrar_historial: "Apuntando el historial", condiciones: "Guardando condiciones", generar_cuadrante: "Generando el cuadrante", ajustar_cuadrante: "Ajustando lo mínimo",
 };
 
 // Ejecuta una herramienta. Si falla, el borrador no cambia y la IA recibe el motivo.

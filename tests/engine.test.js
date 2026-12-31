@@ -118,3 +118,38 @@ test("el historial apunta los puestos de la semana sin la coordinación", () => 
   assert.ok(h.s1);
   assert.equal(h.s1["Coordinación"], undefined);
 });
+
+test("los externos hacen lo suyo, no cuentan horas y su ausencia la cubre un suplente", () => {
+  const ext = (x) => ({ ...x, staff: x.staff.map((s) => (s.id === "titular" ? { ...s, external: true, hoursMax: 1 } : s)) });
+  const d = ready(ext);
+  ["Miércoles", "Jueves", "Viernes", "Domingo"].forEach((day) => assert.equal(at(d.schedule, day, "Barra Club")[0].personId, "titular"));
+  assert.ok(!all(d.schedule).some((a) => a.personId === "titular" && a.position !== "Barra Club"));
+  assert.ok(!d.schedule.summary.some((s) => s.id === "titular") && !d.schedule.zeroHours.includes("Persona titular"));
+  const total = d.schedule.summary.reduce((t, s) => t + s.goal, 0), done = d.schedule.summary.reduce((t, s) => t + s.assigned, 0);
+  assert.ok(Math.abs(total - done) < 1, `${total} ${done}`);
+  const absent = vac("titular", ["Viernes"])(d);
+  const next = adjustSchedule({ ...engineCtx(absent), schedule: d.schedule });
+  assert.match(at(next, "Viernes", "Barra Club")[0].personId, /^b\d$/);
+  assert.equal(at(next, "Jueves", "Barra Club")[0].personId, "titular");
+});
+
+test("un externo con puesto fijo sale con su nombre, sin hora, y solo sus días", () => {
+  const add = (merchan) => (x) => ({ ...x, dayOptions: { "2027-01-08": { merchan } }, staff: [...x.staff, { ...x.staff[0], id: "m", name: "Externa M", external: true, groups: [], regular: [{ position: "Merchan", days: ["Jueves", "Viernes", "Domingo"] }] }] });
+  const d = ready(add("F2"));
+  const jue = at(d.schedule, "Jueves", "Merchan");
+  assert.equal(jue.length, 1);
+  assert.equal(jue[0].personId, "m");
+  assert.equal(jue[0].startTime, "");
+  const vie = at(d.schedule, "Viernes", "Merchan");
+  assert.equal(vie.length, 2);
+  const ours = vie.find((a) => a.personId !== "m");
+  assert.equal(ours.startTime, "20:00");
+  assert.ok(ours.personId);
+  assert.notEqual(at(d.schedule, "Miércoles", "Merchan")[0].personId, "m");
+  assert.equal(all(d.schedule).filter((a) => a.personId === "m").length, 3);
+  assert.deepEqual(diffSchedules(d.schedule, adjustSchedule({ ...engineCtx(d), schedule: d.schedule })), []);
+  assert.ok(!at(ready(add(true)).schedule, "Viernes", "Merchan").some((a) => a.personId === "m"));
+  const gone = vac("m", ["Jueves"])(d);
+  const u = adjustSchedule({ ...engineCtx(gone), schedule: d.schedule }).uncovered;
+  assert.deepEqual(u.map((x) => `${x.day} ${x.position}`), ["Jueves Merchan"]);
+});

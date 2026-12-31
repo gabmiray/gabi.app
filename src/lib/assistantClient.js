@@ -1,4 +1,4 @@
-import { runTool, snapshot } from "./assistantTools.js";
+import { runTool, snapshot, toolDefinitions } from "./assistantTools.js";
 
 const MAX_TURNS = 16;
 
@@ -17,12 +17,48 @@ export async function askServer(messages, password) {
   return body;
 }
 
+const stateBlock = (draft) => `<estado hoy="${new Date().toLocaleDateString("sv-SE")}">\n${JSON.stringify(snapshot(draft))}\n</estado>`;
+const fileBlock = (f) => (f.type === "application/pdf"
+  ? { type: "document", source: { type: "base64", media_type: f.type, data: f.data } }
+  : { type: "image", source: { type: "base64", media_type: f.type, data: f.data } });
+
+const CLAUDE_ERRORS = {
+  not_granted: "No has dado permiso para usar Claude en esta página. Recárgala para que te lo pida otra vez.",
+  sampling_disabled: "Claude no está disponible en esta cuenta.",
+  rate_limited: "Has llegado al límite de uso por ahora. Prueba dentro de un rato.",
+  image_rejected: "No se ha podido usar alguna captura. Prueba con otra en PNG o JPG.",
+  images_unavailable: "Aquí no se pueden enviar capturas. Pega el texto.",
+  refused: "La IA no ha podido responder a esa petición. Prueba a escribirla de otra forma.",
+};
+
+// En la vista previa dentro de Claude: misma lógica, pero responde la cuenta de quien abre la página.
+export async function runInClaude({ messages, draft, text, files = [], onStep, prompt }) {
+  const sample = await window.claude.use("sample");
+  if (!sample) throw new AssistantError("La IA no está disponible en esta vista.", 0);
+  const said = text || "Aquí tienes la información de la semana.";
+  const tools = toolDefinitions.map((t) => ({ name: t.name, description: t.description, inputSchema: t.input_schema, execute: (input) => {
+    onStep?.(t.name);
+    const r = runTool(draft, t.name, input);
+    draft = r.draft;
+    if (r.isError) throw new Error(r.content);
+    return r.content;
+  } }));
+  const images = files.map((f) => new Blob([Uint8Array.from(atob(f.data), (c) => c.charCodeAt(0))], { type: f.type }));
+  try {
+    const r = await sample([{ role: "user", content: `${prompt}\n\n${stateBlock(draft)}` }, ...messages.slice(-12), { role: "user", content: said }], { tools, cache: false, ...(images.length ? { images } : {}) });
+    const reply = r.text + (r.truncated ? "\n\n(La respuesta se ha cortado. Pídelo en partes.)" : "");
+    return { messages: [...messages, { role: "user", content: files.length ? `${said}\n(Adjuntó ${files.length} captura(s))` : said }, { role: "assistant", content: r.text }], draft, reply };
+  } catch (e) {
+    console.error("sample", e?.code, e?.message);
+    throw new AssistantError(CLAUDE_ERRORS[e?.code] || "La IA no ha terminado. Inténtalo otra vez.", 200);
+  }
+}
+
 // Una petición del usuario: la IA encadena herramientas sobre el borrador hasta terminar.
-export async function runConversation({ messages, draft, text, images = [], includeState, password, onStep, ask = askServer }) {
-  const today = new Date().toLocaleDateString("sv-SE");
+export async function runConversation({ messages, draft, text, files = [], includeState, password, onStep, ask = askServer }) {
   const content = [
-    ...images.map((data) => ({ type: "image", source: { type: "base64", media_type: "image/jpeg", data } })),
-    ...(includeState ? [{ type: "text", text: `<estado hoy="${today}">\n${JSON.stringify(snapshot(draft))}\n</estado>` }] : []),
+    ...files.map(fileBlock),
+    ...(includeState ? [{ type: "text", text: stateBlock(draft) }] : []),
     { type: "text", text: text || "Aquí tienes la información de la semana." },
   ];
   const history = [...messages, { role: "user", content }];

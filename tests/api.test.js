@@ -38,7 +38,7 @@ test("reenvía la conversación con instrucciones y herramientas, y traduce los 
   const ok = await call();
   assert.deepEqual(ok, { status: 200, body: { content: [{ type: "text", text: "ok" }], stop_reason: "end_turn" } });
   assert.equal(headers.authorization, "Bearer prueba");
-  assert.ok(sent.system[0].text.includes("cuadrante") && sent.tools.length === 9);
+  assert.ok(sent.system[0].text.includes("cuadrante") && sent.tools.length === 11);
   status = 401;
   assert.equal((await call()).status, 502);
 });

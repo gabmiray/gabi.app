@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { ImagePlus, KeyRound, MessageSquarePlus, SendHorizontal, Sparkles, X } from "lucide-react";
-import { runConversation } from "../lib/assistantClient.js";
+import { runConversation, runInClaude } from "../lib/assistantClient.js";
+import { SYSTEM } from "../lib/assistantPrompt.js";
+import { inClaude } from "../lib/host.js";
 import { TOOL_LABELS } from "../lib/assistantTools.js";
 import { describeChanges } from "../lib/describe.js";
 
 const PASS_KEY = "ctb-ai-password";
-const MAX_IMAGES = 5;
+const MAX_FILES = 5;
+const MAX_PDF = 3_000_000;
 const EXAMPLES = [
   "Te paso los aforos de la semana. Prepárame los turnos y el cuadrante.",
   "El miércoles falta quien lleva Barra Club. Cúbrelo moviendo lo mínimo.",
@@ -23,8 +26,18 @@ async function shrink(file) {
   ctx.fillStyle = "#fff";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
-  return canvas.toDataURL("image/jpeg", 0.85).split(",")[1];
+  return { type: "image/jpeg", data: canvas.toDataURL("image/jpeg", 0.85).split(",")[1] };
 }
+
+const readPdf = (file) => new Promise((resolve, reject) => {
+  if (file.size > MAX_PDF) { reject(new Error("grande")); return; }
+  const r = new FileReader();
+  r.onload = () => resolve({ type: "application/pdf", name: file.name, data: r.result.split(",")[1] });
+  r.onerror = reject;
+  r.readAsDataURL(file);
+});
+
+const Preview = ({ f, alt }) => (f.type === "application/pdf" ? <span className="file">PDF · {f.name}</span> : <img src={`data:${f.type};base64,${f.data}`} alt={alt} />);
 
 function Password({ onSave, wrong }) {
   const [v, setV] = useState("");
@@ -53,6 +66,7 @@ function Proposal({ base, draft, stale, onApply, onDiscard }) {
         {c.week && <div>Se abre la semana <b>{c.week}</b>. La actual queda guardada.</div>}
         <Group title="Funciones" items={c.shows} max={14} />
         <Group title="Personas" items={c.people} />
+        <Group title="Historial" items={c.log} />
         <Group title="Turnos nuevos" items={c.needs.added} max={6} />
         <Group title="Turnos que se quitan" items={c.needs.removed} max={6} />
         {c.fresh && <div><b>Cuadrante nuevo</b> con {c.total} turnos repartidos.</div>}
@@ -67,7 +81,7 @@ function Proposal({ base, draft, stale, onApply, onDiscard }) {
 }
 
 export function Assistant({ open, onClose, data, update, onApplied }) {
-  const [password, setPassword] = useState(() => localStorage.getItem(PASS_KEY) || "");
+  const [password, setPassword] = useState(() => (inClaude ? "claude" : localStorage.getItem(PASS_KEY) || ""));
   const [wrong, setWrong] = useState(false);
   const [chat, setChat] = useState([]);
   const [text, setText] = useState("");
@@ -85,11 +99,11 @@ export function Assistant({ open, onClose, data, update, onApplied }) {
 
   const say = (m) => setChat((c) => [...c, m]);
   const addFiles = async (files) => {
-    const pics = [...files].filter((f) => f.type.startsWith("image/"));
-    if (!pics.length) return;
-    const done = await Promise.allSettled(pics.map(shrink));
-    if (done.some((x) => x.status === "rejected")) say({ role: "error", text: "No he podido abrir alguna imagen. Prueba con una captura en PNG o JPG." });
-    setImages((prev) => [...prev, ...done.filter((x) => x.status === "fulfilled").map((x) => x.value)].slice(0, MAX_IMAGES));
+    const picked = [...files].filter((f) => f.type.startsWith("image/") || (f.type === "application/pdf" && !inClaude));
+    if (picked.length < files.length) say({ role: "error", text: inClaude ? "En la vista previa solo puedo leer imágenes. Haz una captura del PDF." : "Solo puedo leer imágenes y PDF." });
+    const done = await Promise.allSettled(picked.map((f) => (f.type === "application/pdf" ? readPdf(f) : shrink(f))));
+    if (done.some((x) => x.status === "rejected")) say({ role: "error", text: "No he podido abrir algún archivo. Prueba con una captura en PNG o JPG, o un PDF de menos de 3 MB." });
+    setImages((prev) => [...prev, ...done.filter((x) => x.status === "fulfilled").map((x) => x.value)].slice(0, MAX_FILES));
   };
   const reset = () => { run.current++; session.current = { messages: [], seen: null }; setChat([]); setProposal(null); setStep(null); };
 
@@ -103,7 +117,7 @@ export function Assistant({ open, onClose, data, update, onApplied }) {
     say({ role: "user", text: asked, images: pics });
     setText(""); setImages([]); setStep("Pensando");
     try {
-      const r = await runConversation({ messages: session.current.messages, draft, text: asked, images: pics, password, includeState: session.current.seen !== draft, onStep: (n) => run.current === id && setStep(TOOL_LABELS[n] || "Trabajando") });
+      const r = await (inClaude ? runInClaude : runConversation)({ messages: session.current.messages, draft, text: asked, files: pics, password, prompt: SYSTEM, includeState: session.current.seen !== draft, onStep: (n) => run.current === id && setStep(TOOL_LABELS[n] || "Trabajando") });
       if (run.current !== id) return;
       session.current = { messages: r.messages, seen: r.draft };
       say({ role: "assistant", text: r.reply });
@@ -130,8 +144,8 @@ export function Assistant({ open, onClose, data, update, onApplied }) {
       <div className="chat" aria-live="polite">
         {!password ? <Password wrong={wrong} onSave={(p) => { localStorage.setItem(PASS_KEY, p); setPassword(p); setWrong(false); }} /> : (
           <>
-            {!chat.length && <><p className="msg">Cuéntame la semana o pega una captura con los aforos o el calendario. Te enseño los cambios antes de aplicarlos.</p><div className="examples">{EXAMPLES.map((x) => <button key={x} onClick={() => { setText(x); input.current?.focus(); }}>{x}</button>)}</div></>}
-            {chat.map((m, i) => <div key={i} className={`msg msg-${m.role}`}>{m.images?.map((src, j) => <img key={j} src={`data:image/jpeg;base64,${src}`} alt="Captura enviada" />)}{m.text}</div>)}
+            {!chat.length && <><p className="msg">Cuéntame la semana o pega una captura con los aforos o el calendario. También puedo leer cuadrantes antiguos para el historial. Te enseño los cambios antes de aplicarlos.</p><div className="examples">{EXAMPLES.map((x) => <button key={x} onClick={() => { setText(x); input.current?.focus(); }}>{x}</button>)}</div></>}
+            {chat.map((m, i) => <div key={i} className={`msg msg-${m.role}`}>{m.images?.map((f, j) => <Preview key={j} f={f} alt="Captura enviada" />)}{m.text}</div>)}
             {step && <div className="thinking">{step}…</div>}
             {proposal && !step && <Proposal base={proposal.base} draft={proposal.draft} stale={proposal.base !== data} onApply={apply} onDiscard={() => setProposal(null)} />}
           </>
@@ -140,13 +154,13 @@ export function Assistant({ open, onClose, data, update, onApplied }) {
       </div>
       {password && (
         <form className="composer" onSubmit={(e) => { e.preventDefault(); send(); }} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); addFiles(e.dataTransfer.files); }}>
-          {images.length > 0 && <div className="thumbs">{images.map((src, i) => <div className="thumb" key={i}><img src={`data:image/jpeg;base64,${src}`} alt={`Captura ${i + 1}`} /><button type="button" className="icon-btn" aria-label={`Quitar captura ${i + 1}`} onClick={() => setImages(images.filter((_, j) => j !== i))}><X size={13} /></button></div>)}</div>}
+          {images.length > 0 && <div className="thumbs">{images.map((f, i) => <div className="thumb" key={i}><Preview f={f} alt={`Captura ${i + 1}`} /><button type="button" className="icon-btn" aria-label={`Quitar captura ${i + 1}`} onClick={() => setImages(images.filter((_, j) => j !== i))}><X size={13} /></button></div>)}</div>}
           <textarea ref={input} className="input" aria-label="Mensaje" placeholder="Escribe o pega una captura" value={text} onChange={(e) => setText(e.target.value)}
             onPaste={(e) => { if (e.clipboardData.files.length) { e.preventDefault(); addFiles(e.clipboardData.files); } }}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
           <div className="composer-row">
             <button type="button" className="btn btn-quiet btn-sm" onClick={() => picker.current.click()}><ImagePlus size={16} /> Captura</button>
-            <input ref={picker} type="file" accept="image/*" multiple hidden onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
+            <input ref={picker} type="file" accept={inClaude ? "image/*" : "image/*,application/pdf"} multiple hidden onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
             <button className="btn btn-primary btn-sm" disabled={!!step || (!text.trim() && !images.length)}><SendHorizontal size={15} /> Enviar</button>
           </div>
         </form>

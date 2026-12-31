@@ -163,3 +163,14 @@ dialog { border:0; border-radius:16px; padding:22px; max-width:460px; width:calc
   .sheet-scroll .matrix { min-width:980px; } .sheet-scroll .matrix .pos { min-width:92px; max-width:92px; } .sheet-scroll .matrix .pos-right, .sheet-scroll .matrix thead th:last-child { display:none; } .sheet-scroll { max-height:calc(100dvh - 90px); } .pin { opacity:0.55; }
   .input { font-size:16px; } .show-row { grid-template-columns:104px 1fr 1fr 1fr 28px; }
 }
+
+/* añadidos */
+.merchan { display:inline-flex; align-items:center; gap:8px; font-size:13.5px; font-weight:600; } .merchan .input { width:auto; min-height:32px; padding:3px 8px; font-weight:500; }
+.regular { margin-bottom:6px; } .regular b { min-width:90px; font-size:14px; }
+.file { display:inline-block; font-size:13px; font-weight:600; background:var(--sunk); border:1px solid var(--line); border-radius:8px; padding:6px 10px; margin-bottom:4px; }
+.week-label input::-webkit-calendar-picker-indicator { position:absolute; inset:0; width:100%; height:100%; cursor:pointer; }
+.stats { border-collapse:separate; border-spacing:0; font-size:14px; width:100%; }
+.stats th, .stats td { padding:7px 8px; border-bottom:1px solid var(--line); text-align:center; min-width:62px; }
+.stats thead th { vertical-align:bottom; font-size:13px; line-height:1.25; } .stats thead button { border:0; background:none; padding:4px; border-radius:6px; font-weight:600; color:var(--soft); cursor:pointer; } .stats thead button:hover { background:var(--sunk); } .stats th[aria-sort] button { color:var(--blue-ink); }
+.stats th:first-child, .stats td:first-child { position:sticky; left:0; background:var(--surface); text-align:left; min-width:120px; font-weight:600; z-index:1; }
+.stats td.zero { color:var(--line-strong); } .stats tfoot td { font-weight:600; color:var(--soft); border-bottom:0; }

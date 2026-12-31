@@ -6,8 +6,11 @@ import { NamePill } from "./ui.jsx";
 
 export function freeOn(d, day) {
   const busy = new Set((d.schedule.assignmentsByDay[day] || []).map((s) => s.personId));
-  return d.staff.filter((s) => !busy.has(s.id) && !isOnVacationDay(s, day) && !isCoordDay(s, day));
+  return d.staff.filter((s) => !s.external && !busy.has(s.id) && !isOnVacationDay(s, day) && !isCoordDay(s, day));
 }
+
+// Los externos conservan la hora del puesto, pero sin sumar horas; si no tiene hora, no se pone nada.
+const SlotTime = ({ slot, person }) => (person?.external && !slot.startTime ? null : <div className="cell-time">{timeLabel(slot)}{slot.hours > 0 && !person?.external && ` · ${slot.hours} h`}</div>);
 
 function PersonSelect({ d, day, slot, onAssign }) {
   const person = d.staff.find((s) => s.id === slot.personId);
@@ -39,11 +42,11 @@ export function SlotEditor({ d, day, slot, actions }) {
           </button>
         )}
       </div>
-      <div className="cell-time">{timeLabel(slot)}{slot.hours > 0 && ` · ${slot.hours} h`}</div>
+      <SlotTime slot={slot} person={person} />
       {slot.locked && person && !slot.isCoord && <div className="cell-tag"><Crown size={11} /> Coordina después</div>}
       {slot.notes && <div className="cell-note">{slot.notes}</div>}
       {conflict && <div className="cell-warn">Ya tiene otro puesto. <button onClick={() => actions.solve(day, slot)}>Dejarle aquí y recolocar</button></div>}
-      {person && !slot.locked && !slot.isCoord && !eligibleGroup(slot.position, person, d.positionGroupMap) && <div className="cell-warn">Fuera de su grupo</div>}
+      {person && !person.external && !slot.locked && !slot.isCoord && !eligibleGroup(slot.position, person, d.positionGroupMap) && <div className="cell-warn">Fuera de su grupo</div>}
       {person && isOnVacationDay(person, day) && <div className="cell-warn">Vacaciones ese día</div>}
     </>
   );
@@ -55,7 +58,7 @@ function PrintSlot({ d, slot }) {
   return (
     <>
       <div className={`cell-name ${person ? "" : "cell-uncovered"}`} style={c && { background: c.bg, color: c.fg }}>{person?.name || "Sin cubrir"}</div>
-      <div className="cell-time">{timeLabel(slot)}{slot.hours > 0 && ` · ${slot.hours} h`}</div>
+      <SlotTime slot={slot} person={person} />
       {slot.locked && person && !slot.isCoord && <div className="cell-tag">Coordina después</div>}
       {slot.notes && <div className="cell-note">{slot.notes}</div>}
     </>
@@ -117,7 +120,7 @@ export function PrintSheet({ d, title }) {
       <div className="print-layout">
         <div style={{ flex: 1, minWidth: 0 }}><Matrix d={d} print /></div>
         <div className="print-hours">
-          {d.staff.filter((s) => !isFullVacation(s)).map((s) => {
+          {d.staff.filter((s) => !isFullVacation(s) && !s.external).map((s) => {
             const c = colorOf(s);
             return <div key={s.id} className="hours-row" style={{ background: c.bg, color: c.fg }}><span>{s.name}</span><span>{d.schedule.summary.find((x) => x.id === s.id)?.assigned ?? 0} h</span></div>;
           })}
