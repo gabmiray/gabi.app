@@ -4,7 +4,7 @@ import { DAYS } from "../lib/time.js";
 import { colorOf } from "../lib/colors.js";
 import { pendingChanges, weekLabel } from "../lib/describe.js";
 import { printHtml } from "../lib/print.js";
-import { Matrix, PrintSheet, SlotEditor, freeOn } from "../components/Matrix.jsx";
+import { HoursList, Matrix, PrintSheet, SlotEditor, freeOn } from "../components/Matrix.jsx";
 import { NamePill } from "../components/ui.jsx";
 
 const STATUS = { ok: "Equilibrado", bajo: "Por debajo", sobre: "Por encima", "sobre-max": "Supera su máximo", coord: "Coordina" };
@@ -77,7 +77,10 @@ export function ScheduleView({ d, update, actions, onGenerate, onAdjust, goWeek,
       {zeroHours.length > 0 && <div className="notice"><div><b>Sin turno esta semana:</b> {zeroHours.join(", ")}.</div></div>}
 
       {d.viewMode === "matrix" ? (
-        <div className="panel sheet-panel"><div className="sheet sheet-scroll" tabIndex={0} role="region" aria-label="Tabla del cuadrante"><Matrix d={d} actions={actions} /></div></div>
+        <div className="with-hours">
+          <div className="panel sheet-panel"><div className="sheet sheet-scroll" tabIndex={0} role="region" aria-label="Tabla del cuadrante"><Matrix d={d} actions={actions} /></div></div>
+          <aside className="panel sheet side-hours" aria-label="Horas de la semana por persona"><HoursList d={d} /></aside>
+        </div>
       ) : (
         <div className="stack">
           <div className="row"><div className="segmented" role="group" aria-label="Día" style={{ flexWrap: "wrap" }}>{daysWith.map((x) => <button key={x} aria-pressed={x === day} onClick={() => setDay(x)}>{x}</button>)}</div></div>

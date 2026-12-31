@@ -113,18 +113,28 @@ export function Matrix({ d, actions, print = false }) {
   );
 }
 
+// Horas de la semana de cada persona, en su color. Los externos no cuentan horas y no salen.
+export function HoursList({ d }) {
+  return (
+    <>
+      <div className="hours-title">Horas de la semana</div>
+      <div className="hours-list">
+        {d.staff.filter((s) => !isFullVacation(s) && !s.external).map((s) => {
+          const c = colorOf(s);
+          return <div key={s.id} className="hours-row" style={{ background: c.bg, color: c.fg }}><span>{s.name}</span><span>{d.schedule.summary.find((x) => x.id === s.id)?.assigned ?? 0} h</span></div>;
+        })}
+      </div>
+    </>
+  );
+}
+
 export function PrintSheet({ d, title }) {
   return (
     <div className="sheet">
       <p className="print-title">Cuadrante {title}</p>
       <div className="print-layout">
         <div style={{ flex: 1, minWidth: 0 }}><Matrix d={d} print /></div>
-        <div className="print-hours">
-          {d.staff.filter((s) => !isFullVacation(s) && !s.external).map((s) => {
-            const c = colorOf(s);
-            return <div key={s.id} className="hours-row" style={{ background: c.bg, color: c.fg }}><span>{s.name}</span><span>{d.schedule.summary.find((x) => x.id === s.id)?.assigned ?? 0} h</span></div>;
-          })}
-        </div>
+        <div className="print-hours"><HoursList d={d} /></div>
       </div>
     </div>
   );

@@ -30,6 +30,7 @@
 .print-layout { display:flex; gap:14px; align-items:flex-start; }
 .print-hours { flex:0 0 180px; }
 .print-title { font-size:15px; font-weight:700; margin:0 0 10px; }
+.hours-title { font-size:12px; font-weight:700; margin-bottom:8px; }
 .hours-row { display:flex; justify-content:space-between; gap:8px; padding:5px 9px; border-radius:6px; margin-bottom:4px; font-size:12px; font-weight:700; }
 @media print {
   .sheet, .sheet * { -webkit-print-color-adjust:exact !important; print-color-adjust:exact !important; }
@@ -38,6 +39,6 @@
   .matrix tr { break-inside:avoid; }
   .matrix .pos { min-width:0; font-size:9px; padding:4px; }
   .cell { min-width:0; } .cell-name { font-size:9.5px; padding:3px 5px; } .cell-time { font-size:8px; padding:2px 5px; } .cell-note { font-size:7.5px; padding:0 5px 3px; }
-  .print-hours { flex-basis:120px; } .hours-row { font-size:9px; padding:3px 6px; }
+  .print-hours { flex-basis:120px; } .hours-title { font-size:9.5px; margin-bottom:5px; } .hours-row { font-size:9px; padding:3px 6px; }
   @page { size:A3 landscape; margin:8mm; }
 }

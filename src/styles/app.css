@@ -174,3 +174,7 @@ dialog { border:0; border-radius:16px; padding:22px; max-width:460px; width:calc
 .stats thead th { vertical-align:bottom; font-size:13px; line-height:1.25; } .stats thead button { border:0; background:none; padding:4px; border-radius:6px; font-weight:600; color:var(--soft); cursor:pointer; } .stats thead button:hover { background:var(--sunk); } .stats th[aria-sort] button { color:var(--blue-ink); }
 .stats th:first-child, .stats td:first-child { position:sticky; left:0; background:var(--surface); text-align:left; min-width:120px; font-weight:600; z-index:1; }
 .stats td.zero { color:var(--line-strong); } .stats tfoot td { font-weight:600; color:var(--soft); border-bottom:0; }
+.with-hours { display:flex; gap:14px; align-items:flex-start; } .with-hours .sheet-panel { flex:1; min-width:0; }
+.side-hours { flex:0 0 172px; padding:12px; background:var(--surface); }
+@media (max-width:1100px) { .with-hours { flex-direction:column; align-items:stretch; } .side-hours { flex:none; } .side-hours .hours-list { display:grid; grid-template-columns:repeat(auto-fill,minmax(130px,1fr)); gap:4px; } .side-hours .hours-row { margin:0; } }
+@media (min-width:1101px) { .with-hours .matrix { min-width:920px; } .with-hours .cell { min-width:100px; } .with-hours .matrix .pos { min-width:88px; max-width:104px; padding:8px 6px; } }
