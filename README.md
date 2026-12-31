@@ -1,16 +1,36 @@
-# React + Vite
+# Cuadrante
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+App para preparar el cuadrante semanal del personal de sala: de las funciones de la semana (hora, aforo, oros, CX) a los turnos, y de los turnos al reparto por persona. Incluye un asistente con IA.
 
-Currently, two official plugins are available:
+## Desarrollo
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+```bash
+npm install
+npm run dev     # app en local (sin asistente)
+npm test        # pruebas del motor, las reglas y la IA
+npm run lint
+npm run build
+```
 
-## React Compiler
+Para probar también el asistente en local: `npx vercel dev`, con las variables de abajo en `.env.local`.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Variables en Vercel
 
-## Expanding the Oxlint configuration
+| Variable | Obligatoria | Para qué |
+| --- | --- | --- |
+| `ANTHROPIC_API_KEY` | Sí, para la IA | Clave de la cuenta de Claude Console |
+| `APP_PASSWORD` | Sí, para la IA | Contraseña que pide el asistente. Usa una larga |
+| `ANTHROPIC_MODEL` | No | Cambia el modelo |
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and Oxlint's TypeScript related rules in your project.
+Tras añadirlas o cambiarlas hay que volver a desplegar. Sin ellas, la app funciona igual pero sin asistente.
+
+## Cómo está organizado
+
+- `src/lib/engine.js`: reparto de personas (generar, ajustar con cambios mínimos, comparar).
+- `src/lib/rules.js`: reglas de horarios, de funciones a turnos.
+- `src/lib/data.js`: modelo de datos, migración y cambio de semana.
+- `src/lib/assistantTools.js`: lo único que la IA puede hacer, siempre sobre un borrador.
+- `api/assistant.js`: función de servidor que habla con Claude. La clave no sale de ahí.
+- `src/views`, `src/components`: pantallas.
+
+Los datos se guardan en el navegador de cada persona. No se sincronizan entre dispositivos: para pasarlos, usa Exportar e Importar copia. No subas esas copias al repositorio.

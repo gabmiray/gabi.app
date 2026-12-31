@@ -1,0 +1,43 @@
+/* Tabla del cuadrante. Se usa en pantalla y también en el PDF. */
+.sheet {
+  --ink:#1c1b22; --ink-soft:rgba(28,27,34,0.62); --panel:#efeef3; --panel-soft:#f7f6fa; --danger-deep:#b3391f;
+  --line:rgba(28,27,34,0.22); --yellow-ink:#7a5005; --orange-ink:#a83d14; color:var(--ink); font-family:"Inter Variable","Inter",system-ui,sans-serif;
+}
+.sheet * { box-sizing:border-box; }
+.matrix { width:100%; min-width:1080px; border-collapse:separate; border-spacing:0; background:#fff; font-size:12px; }
+.matrix th, .matrix td { border-right:1px solid var(--line); border-bottom:1px solid var(--line); vertical-align:top; }
+.matrix thead th { background:var(--ink); color:#fff; font-size:11.5px; font-weight:700; padding:9px 6px; position:sticky; top:0; z-index:2; text-align:center; border-right-color:rgba(255,255,255,0.1); }
+.matrix thead th:first-child { left:0; z-index:4; }
+.matrix thead th:last-child { right:0; z-index:4; }
+.matrix-date { display:block; font-size:10.5px; font-weight:500; opacity:0.75; margin-top:2px; }
+.matrix .pos { background:var(--panel); font-weight:700; font-size:11.5px; padding:8px 10px; position:sticky; left:0; z-index:1; min-width:124px; max-width:150px; text-align:center; vertical-align:middle; }
+.matrix .pos-right { left:auto; right:0; border-left:1px solid var(--line); }
+.matrix .row-end > td, .matrix .row-end > .pos { border-bottom:1.5px solid var(--ink); }
+.pos-note { font-weight:500; font-size:10px; opacity:0.75; margin-top:4px; line-height:1.35; }
+.cell { min-width:128px; padding:0; }
+.cell-empty { background:#fafafb; }
+.cell-top { display:flex; align-items:stretch; }
+.cell-name { flex:1; min-width:0; width:100%; border:0; font:inherit; font-size:12.5px; font-weight:700; padding:6px 8px; border-radius:0; }
+.cell-uncovered { background:#fbe6df; color:var(--danger-deep); }
+.cell-time { font-size:10.5px; font-weight:600; color:rgba(28,27,34,0.75); padding:4px 8px; font-variant-numeric:tabular-nums; }
+.cell-note { font-size:10px; color:var(--ink-soft); padding:0 8px 6px; line-height:1.35; }
+.cell-tag { display:inline-flex; align-items:center; gap:3px; font-size:10px; font-weight:700; color:#5a3fc4; padding:0 8px 5px; }
+.extra td { vertical-align:middle; padding:8px 6px; text-align:center; background:var(--panel-soft); }
+.extra .pos { background:var(--panel); }
+.extra-req td, .extra-req .pos { background:#fff6dc; } .extra-req .pos { color:var(--yellow-ink); }
+.extra-vac td, .extra-vac .pos { background:#ffeee7; } .extra-vac .pos { color:var(--orange-ink); }
+.name-pill { display:inline-block; font-size:11px; font-weight:700; padding:3px 8px; border-radius:6px; margin:1.5px; }
+.print-layout { display:flex; gap:14px; align-items:flex-start; }
+.print-hours { flex:0 0 180px; }
+.print-title { font-size:15px; font-weight:700; margin:0 0 10px; }
+.hours-row { display:flex; justify-content:space-between; gap:8px; padding:5px 9px; border-radius:6px; margin-bottom:4px; font-size:12px; font-weight:700; }
+@media print {
+  .sheet, .sheet * { -webkit-print-color-adjust:exact !important; print-color-adjust:exact !important; }
+  .matrix { min-width:0; font-size:9px; table-layout:fixed; }
+  .matrix thead th, .matrix .pos { position:static !important; }
+  .matrix tr { break-inside:avoid; }
+  .matrix .pos { min-width:0; font-size:9px; padding:4px; }
+  .cell { min-width:0; } .cell-name { font-size:9.5px; padding:3px 5px; } .cell-time { font-size:8px; padding:2px 5px; } .cell-note { font-size:7.5px; padding:0 5px 3px; }
+  .print-hours { flex-basis:120px; } .hours-row { font-size:9px; padding:3px 6px; }
+  @page { size:A3 landscape; margin:8mm; }
+}
