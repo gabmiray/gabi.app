@@ -75,8 +75,11 @@ test("lo fijado y lo prohibido se respetan al generar", () => {
 });
 
 test("quien destaca en un puesto lo hace más a menudo", () => {
-  const d = ready((x) => ({ ...x, staff: x.staff.map((s) => (s.id === "b4" ? { ...s, strengths: ["Chiringuito"] } : s)) }));
-  assert.ok(all(d.schedule).filter((a) => a.personId === "b4" && a.position === "Chiringuito").length >= 2);
+  // El reparto tiene algo de azar, así que se compara el total de varios.
+  const times = (strengths) => Array.from({ length: 12 }, () => ready((x) => ({ ...x, staff: x.staff.map((s) => (s.id === "b4" ? { ...s, strengths } : s)) })))
+    .reduce((n, d) => n + all(d.schedule).filter((a) => a.personId === "b4" && a.position === "Chiringuito").length, 0);
+  const withIt = times(["Chiringuito"]), without = times([]);
+  assert.ok(withIt > without * 1.3, `${withIt} frente a ${without}`);
 });
 
 test("la coordinación empieza al acabar el turno, aunque se cambie a mano", () => {
